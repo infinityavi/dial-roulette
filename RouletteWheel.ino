@@ -56,8 +56,20 @@ void saveSlot(uint8_t idx) {
 }
 
 void refreshSlot(uint8_t slotIdx) {
-  poolPtr = (poolPtr + 1) % POOL_SIZE;
-  slotMovie[slotIdx] = poolPtr;
+  // Pick a random pool index that isn't currently assigned to any slot
+  uint16_t candidate;
+  bool collision;
+  int attempts = 0;
+  do {
+    candidate = random(POOL_SIZE);
+    collision = false;
+    for (uint8_t i = 0; i < 36; i++) {
+      if (slotMovie[i] == candidate) { collision = true; break; }
+    }
+    attempts++;
+  } while (collision && attempts < 200);  // give up after 200 tries (pool >> 36 so rare)
+  poolPtr = candidate;
+  slotMovie[slotIdx] = candidate;
   saveSlot(slotIdx);
   savePoolPtr();
 }
