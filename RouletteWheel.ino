@@ -58,6 +58,10 @@ static uint8_t  resultNumber = 0;
 static uint32_t resultTimer  = 0;
 static const uint32_t RESULT_SHOW_MS = 3000;
 
+// Spin timeout — always resolve within 5 seconds
+static uint32_t spinStart = 0;
+static const uint32_t SPIN_MAX_MS = 5000;
+
 // ── Draw a filled arc slice ───────────────────────────────────────────────────
 void drawSlice(float startDeg, float endDeg, float IR, float OR, uint32_t color) {
   for (float a = startDeg; a < endDeg - 0.5f; a += 0.5f) {
@@ -130,8 +134,7 @@ void drawHubSpinning() {
   canvas.setTextDatum(middle_center);
   canvas.setTextSize(1);
   canvas.setTextColor(0xAAAAAA);
-  canvas.drawString("TAP TO", CX, CY - 6);
-  canvas.drawString("BRAKE",  CX, CY + 8);
+  canvas.drawString("SPINNING", CX, CY);
 }
 
 void drawHubResult() {
@@ -165,6 +168,7 @@ void startSpin() {
   ballVel     = -(6.0f + random(40) * 0.1f);
   ballAngle   = random(360);
   ballDropped = false;
+  spinStart   = millis();
   state       = SPINNING;
 }
 
@@ -189,16 +193,16 @@ void loop() {
       if (tapped) startSpin();
       break;
 
-    case SPINNING:
-      wheelAngle += wheelVel;
-      wheelVel   *= FRICTION;
-      ballAngle  += ballVel;
-      ballVel    *= BALL_FRICTION;
+    case SPINNING: {
+      // After 4s start forcing rapid deceleration so we stop by 5s
+      uint32_t elapsed = millis() - spinStart;
+      float friction = (elapsed > 4000) ? 0.92f : FRICTION;
+      float bFriction = (elapsed > 4000) ? 0.92f : BALL_FRICTION;
 
-      if (tapped) {
-        wheelVel *= 0.3f;
-        ballVel  *= 0.3f;
-      }
+      wheelAngle += wheelVel;
+      wheelVel   *= friction;
+      ballAngle  += ballVel;
+      ballVel    *= bFriction;
 
       if (!ballDropped && fabsf(ballVel) < BALL_DROP_VEL) {
         ballDropped = true;
@@ -206,7 +210,7 @@ void loop() {
         ballAngle = roundf(ballAngle / sliceDeg) * sliceDeg;
       }
 
-      if (fabsf(wheelVel) < STOP_VEL) {
+      if (fabsf(wheelVel) < STOP_VEL || elapsed >= SPIN_MAX_MS) {
         wheelVel     = 0;
         ballVel      = 0;
         resultNumber = numberAtPointer();
@@ -214,6 +218,7 @@ void loop() {
         state        = RESULT;
       }
       break;
+    }
 
     case RESULT:
       if (millis() - resultTimer > RESULT_SHOW_MS || tapped) {
