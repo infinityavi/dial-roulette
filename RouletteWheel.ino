@@ -250,18 +250,17 @@ void drawResultScreen() {
   const char* title = MOVIE_POOL[slotMovie[resultSlotIdx]];
   bool red = isRed(resultNumber);
 
-  // Background: solid dark with coloured tint matching slot
-  canvas.fillSprite(0x060606);
+  // Background: warm ivory
+  canvas.fillSprite(0xFFF8E7);
 
-  // Top bar: slot colour stripe
-  uint32_t accentCol = red ? 0xCC1200 : 0x222222;
+  // Top bar: deep red stripe
   for (int y = 0; y < 38; y++)
-    canvas.drawFastHLine(0, y, W, accentCol);
+    canvas.drawFastHLine(0, y, W, 0x8B0000);
 
   // Slot number in top bar
   canvas.setTextDatum(middle_center);
   canvas.setTextSize(2);
-  canvas.setTextColor(0xFFFFFF);
+  canvas.setTextColor(0xFFF8E7);
   canvas.drawString(String(resultNumber), CX, 19);
 
   // Horizontal divider line in gold
@@ -300,7 +299,7 @@ void drawResultScreen() {
   int startY  = titleAreaTop + (titleAreaBot - titleAreaTop - totalH) / 2 + lineH / 2;
 
   canvas.setTextSize(2);
-  canvas.setTextColor(red ? 0xFF6644 : 0xEEEEEE);
+  canvas.setTextColor(0x8B0000);
   canvas.setTextDatum(middle_center);
   for (int i = 0; i < lineCount; i++)
     canvas.drawString(lines[i], CX, startY + i * lineH);
@@ -310,7 +309,7 @@ void drawResultScreen() {
     canvas.drawFastHLine(10, 202+i, W-20, C_GOLD);
 
   canvas.setTextSize(1);
-  canvas.setTextColor(0x666666);
+  canvas.setTextColor(0x8B0000);
   canvas.setTextDatum(middle_center);
   canvas.drawString("TAP TO CONTINUE", CX, 220);
 }
