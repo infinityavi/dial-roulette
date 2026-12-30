@@ -3,7 +3,7 @@
   ─────────────────────────────
   Touchscreen: tap → spin
   While spinning: tap → brake/stop early
-  Rotary encoder: scroll through 0–36 bet selection (optional tactile feel)
+  Rotary encoder: scroll through 1–37 bet selection (optional tactile feel)
   Button (BtnA): same as tap — spin / stop
 
   Display: 240×240 round TFT
@@ -13,14 +13,15 @@
 #include <M5Dial.h>
 #include <math.h>
 
-// ── Roulette numbers in wheel order (European single-zero) ──────────────────
+// ── Roulette numbers in wheel order (1-37, mapped from European 0-36) ────────
+// Original EU order shifted: 0→37, all others +0 (1-36 stay, 0 becomes 37)
 static const uint8_t WHEEL_ORDER[] = {
-  0,32,15,19,4,21,2,25,17,34,6,27,13,36,11,30,8,23,10,5,
+  37,32,15,19,4,21,2,25,17,34,6,27,13,36,11,30,8,23,10,5,
   24,16,33,1,20,14,31,9,22,18,29,7,28,12,35,3,26
 };
 static const uint8_t WHEEL_SIZE = sizeof(WHEEL_ORDER);
 
-// Colour per number: 0=green, odd red, even black (standard EU layout)
+// Colour: 37=green (was 0), odd red, even black (standard EU layout)
 static bool isRed(uint8_t n) {
   static const uint8_t reds[] = {1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36};
   for (auto r : reds) if (r == n) return true;
@@ -61,7 +62,7 @@ static uint32_t resultTimer = 0;
 static const uint32_t RESULT_SHOW_MS = 3000;
 
 // Bet
-static int8_t  betNumber   = 7;   // 0-36, selected via encoder
+static int8_t  betNumber   = 7;   // 1-37, selected via encoder
 static long    encBase     = 0;
 
 // ── Helper: draw a filled arc slice (wheel segment) ──────────────────────────
@@ -91,7 +92,7 @@ void drawWheel() {
     float endA   = startA + sliceDeg;
 
     uint32_t bgCol;
-    if (num == 0)        bgCol = 0x00AA00;  // green
+    if (num == 37)       bgCol = 0x00AA00;  // green (was 0)
     else if (isRed(num)) bgCol = 0xCC2200;  // red
     else                 bgCol = 0x111111;  // black
 
@@ -155,7 +156,7 @@ void drawHubSpinning() {
 void drawHubResult() {
   uint32_t col;
   String label;
-  if (resultNumber == 0)             { col = 0x00DD00; label = "GREEN"; }
+  if (resultNumber == 37)            { col = 0x00DD00; label = "GREEN"; }
   else if (isRed(resultNumber))      { col = 0xFF4422; label = "RED"; }
   else                               { col = 0xCCCCCC; label = "BLACK"; }
 
@@ -218,7 +219,7 @@ void loop() {
   if (notches != 0) {
     encBase += notches * 4;
     if (state == IDLE) {
-      betNumber = constrain(betNumber + notches, 0, 36);
+      betNumber = constrain(betNumber + notches, 1, 37);
     }
   }
 
