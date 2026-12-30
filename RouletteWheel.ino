@@ -1,10 +1,10 @@
 /*
   Charades Movie Picker — M5Stack Dial
   ─────────────────────────────────────
-  Wheel has 36 numbered slots. Each slot maps to a movie from a 1000-title pool.
-  Tap to spin. When the wheel stops, the movie for that slot is shown in the hub.
-  After display, the slot is refreshed with the next movie from the pool.
-  All assignments + pool pointer persist in NVS across power cycles.
+  36-slot roulette wheel. Each slot maps to a movie from a 1000-title pool.
+  Tap to spin. Wheel stops within 5s. Result fills the whole screen.
+  Tap again to dismiss and return to wheel — slot then refreshes with next movie.
+  All state persists in NVS across power cycles.
 
   States: IDLE → SPINNING → RESULT → IDLE
 */
@@ -27,17 +27,17 @@ static bool isRed(uint8_t n) {
   return false;
 }
 
-// ── NVS — slot→movie assignments + pool pointer ───────────────────────────────
+// ── NVS ───────────────────────────────────────────────────────────────────────
 Preferences prefs;
-static uint16_t slotMovie[36];  // slotMovie[i] = MOVIE_POOL index for slot i
-static uint16_t poolPtr = 0;    // next movie to draw from the pool
+static uint16_t slotMovie[36];
+static uint16_t poolPtr = 0;
 
 void loadNVS() {
   prefs.begin("charades", false);
-  poolPtr = prefs.getUShort("poolPtr", 36); // first 36 used for defaults
+  poolPtr = prefs.getUShort("poolPtr", 36);
   for (uint8_t i = 0; i < 36; i++) {
     char key[5]; sprintf(key, "s%02d", i);
-    slotMovie[i] = prefs.getUShort(key, (uint16_t)i); // default: slot i → movie i
+    slotMovie[i] = prefs.getUShort(key, (uint16_t)i);
   }
   prefs.end();
 }
@@ -55,7 +55,6 @@ void saveSlot(uint8_t idx) {
   prefs.end();
 }
 
-// Called after a result is dismissed — replace the slot with the next pool movie
 void refreshSlot(uint8_t slotIdx) {
   poolPtr = (poolPtr + 1) % POOL_SIZE;
   slotMovie[slotIdx] = poolPtr;
@@ -65,13 +64,24 @@ void refreshSlot(uint8_t slotIdx) {
 
 // ── Display / Canvas ──────────────────────────────────────────────────────────
 M5Canvas canvas(&M5Dial.Display);
-static const int W = 240;
+static const int W  = 240;
 static const int CX = W/2, CY = W/2;
 
-static const float OUTER_R    = 115.0f;
-static const float INNER_R    =  72.0f;
-static const float BALL_TRACK =  65.0f;
-static const float HUB_R      =  55.0f;
+// Wheel geometry — ball starts in outer track, drops into number band
+static const float OUTER_R    = 108.0f;  // outer edge of number band
+static const float INNER_R    =  68.0f;  // inner edge of number band
+static const float BALL_TRACK = 116.0f;  // ball orbits in outer track
+static const float HUB_R      =  52.0f;  // hub outer radius
+
+// Colours
+static const uint32_t C_FELT      = 0x0B2D0B;  // deep green felt
+static const uint32_t C_WOOD      = 0x1C0A00;  // dark mahogany
+static const uint32_t C_WOOD_HI   = 0x2E1200;  // lighter mahogany highlight
+static const uint32_t C_GOLD      = 0xD4A017;  // rich gold
+static const uint32_t C_GOLD_DIM  = 0x8B6914;  // shadow gold
+static const uint32_t C_RED       = 0xC41200;  // deep roulette red
+static const uint32_t C_BLACK_SLT = 0x080808;  // near-black pocket
+static const uint32_t C_DIVIDER   = 0xD4A017;  // gold divider lines
 
 // ── State ─────────────────────────────────────────────────────────────────────
 enum State { IDLE, SPINNING, RESULT };
@@ -90,16 +100,14 @@ static bool  ballDropped = false;
 
 static uint8_t  resultSlotIdx = 0;
 static uint8_t  resultNumber  = 0;
-static uint32_t resultTimer   = 0;
-static const uint32_t RESULT_SHOW_MS = 5000;
 
 static uint32_t spinStart = 0;
 static const uint32_t SPIN_MAX_MS = 5000;
 
 // ── Draw helpers ──────────────────────────────────────────────────────────────
 void drawSlice(float startDeg, float endDeg, float IR, float OR, uint32_t color) {
-  for (float a = startDeg; a < endDeg - 0.5f; a += 0.5f) {
-    float a0 = a * DEG_TO_RAD, a1 = (a + 0.5f) * DEG_TO_RAD;
+  for (float a = startDeg; a < endDeg - 0.4f; a += 0.4f) {
+    float a0 = a * DEG_TO_RAD, a1 = (a + 0.4f) * DEG_TO_RAD;
     float x0i = CX + IR*cosf(a0), y0i = CY + IR*sinf(a0);
     float x1i = CX + IR*cosf(a1), y1i = CY + IR*sinf(a1);
     float x0o = CX + OR*cosf(a0), y0o = CY + OR*sinf(a0);
@@ -109,85 +117,172 @@ void drawSlice(float startDeg, float endDeg, float IR, float OR, uint32_t color)
   }
 }
 
+// Draw a thick ring of concentric circles
+void drawRing(float r, int thickness, uint32_t color) {
+  for (int i = 0; i < thickness; i++)
+    canvas.drawCircle(CX, CY, (int)(r) + i, color);
+}
+
 void drawWheel() {
   float sliceDeg = 360.0f / WHEEL_SIZE;
+
+  // ── 1. Dark felt background ──────────────────────────────────────────────
+  canvas.fillSprite(C_FELT);
+
+  // ── 2. Outer wooden bowl (ball track + frame) ────────────────────────────
+  canvas.fillCircle(CX, CY, 119, C_WOOD);
+  // Subtle highlight ring on outer rim to suggest curved bowl lip
+  drawRing(117, 2, C_WOOD_HI);
+
+  // ── 3. Number band (red/black pockets) ───────────────────────────────────
   for (uint8_t i = 0; i < WHEEL_SIZE; i++) {
     uint8_t num = WHEEL_ORDER[i];
     float startA = wheelAngle - 90.0f + i * sliceDeg;
+    uint32_t col = isRed(num) ? C_RED : C_BLACK_SLT;
+    drawSlice(startA, startA + sliceDeg, INNER_R, OUTER_R, col);
+  }
 
-    uint32_t bgCol = isRed(num) ? 0xCC2200 : 0x111111;
-    drawSlice(startA, startA + sliceDeg, INNER_R, OUTER_R, bgCol);
+  // ── 4. Gold divider frets between pockets ────────────────────────────────
+  for (uint8_t i = 0; i < WHEEL_SIZE; i++) {
+    float a = (wheelAngle - 90.0f + i * sliceDeg) * DEG_TO_RAD;
+    // Draw 2-pixel wide fret lines
+    for (int d = -1; d <= 1; d++) {
+      float aa = a + d * 0.004f;
+      canvas.drawLine(
+        CX + (INNER_R+2)*cosf(aa), CY + (INNER_R+2)*sinf(aa),
+        CX + (OUTER_R-2)*cosf(aa), CY + (OUTER_R-2)*sinf(aa),
+        C_GOLD
+      );
+    }
+  }
 
-    float divRad = startA * DEG_TO_RAD;
-    canvas.drawLine(
-      CX + INNER_R*cosf(divRad), CY + INNER_R*sinf(divRad),
-      CX + OUTER_R*cosf(divRad), CY + OUTER_R*sinf(divRad),
-      0x444444
-    );
-
+  // ── 5. Number text ────────────────────────────────────────────────────────
+  for (uint8_t i = 0; i < WHEEL_SIZE; i++) {
+    uint8_t num = WHEEL_ORDER[i];
+    float startA = wheelAngle - 90.0f + i * sliceDeg;
     float midA = (startA + sliceDeg / 2.0f) * DEG_TO_RAD;
-    float tx = CX + (INNER_R + (OUTER_R - INNER_R) * 0.5f) * cosf(midA);
-    float ty = CY + (INNER_R + (OUTER_R - INNER_R) * 0.5f) * sinf(midA);
+    float r = INNER_R + (OUTER_R - INNER_R) * 0.52f;
     canvas.setTextSize(1);
     canvas.setTextColor(0xFFFFFF);
     canvas.setTextDatum(middle_center);
-    canvas.drawString(String(num), (int)tx, (int)ty);
+    canvas.drawString(String(num), (int)(CX + r*cosf(midA)), (int)(CY + r*sinf(midA)));
   }
 
-  canvas.drawCircle(CX, CY, (int)OUTER_R,     0xAA8800);
-  canvas.drawCircle(CX, CY, (int)OUTER_R + 1, 0xAA8800);
-  canvas.fillCircle(CX, CY, (int)HUB_R, 0x1A1A1A);
-  canvas.drawCircle(CX, CY, (int)HUB_R, 0x888888);
+  // ── 6. Thick gold borders around number band ─────────────────────────────
+  drawRing(OUTER_R + 1, 5, C_GOLD_DIM);  // shadow layer
+  drawRing(OUTER_R + 2, 4, C_GOLD);       // main gold outer border
+  drawRing(INNER_R - 5, 1, C_GOLD_DIM);
+  drawRing(INNER_R - 4, 4, C_GOLD);       // main gold inner border
+
+  // ── 7. Diamond/fret markers in outer ball track ───────────────────────────
+  // 18 metal diamond deflectors at R=115, every 20 degrees, fixed (not rotating)
+  for (int d = 0; d < 18; d++) {
+    float a = (d * 20.0f) * DEG_TO_RAD;
+    int dx = CX + 115 * cosf(a);
+    int dy = CY + 115 * sinf(a);
+    canvas.fillCircle(dx, dy, 2, 0xE8E8E8);
+    canvas.drawCircle(dx, dy, 2, 0x888888);
+  }
+
+  // ── 8. Inner cone (wood, inside number band) ──────────────────────────────
+  canvas.fillCircle(CX, CY, (int)(INNER_R - 5), C_WOOD);
+  // Subtle radial highlight lines on inner cone
+  for (int d = 0; d < 12; d++) {
+    float a = (d * 30.0f) * DEG_TO_RAD;
+    canvas.drawLine(CX, CY,
+      CX + (INNER_R-6)*cosf(a), CY + (INNER_R-6)*sinf(a),
+      C_WOOD_HI);
+  }
+
+  // ── 9. Hub gold ring + fill ───────────────────────────────────────────────
+  drawRing(HUB_R - 4, 1, C_GOLD_DIM);
+  drawRing(HUB_R - 3, 4, C_GOLD);
+  canvas.fillCircle(CX, CY, (int)(HUB_R - 4), 0x100500);
+
+  // Hub: 8-spoke star pattern
+  for (int s = 0; s < 8; s++) {
+    float a = (s * 45.0f) * DEG_TO_RAD;
+    canvas.drawLine(CX, CY,
+      CX + (int)((HUB_R-6)*cosf(a)), CY + (int)((HUB_R-6)*sinf(a)),
+      C_GOLD_DIM);
+  }
+  // Centre boss
+  canvas.fillCircle(CX, CY, 9, C_GOLD);
+  canvas.fillCircle(CX, CY, 6, C_WOOD);
+  canvas.fillCircle(CX, CY, 3, C_GOLD);
 }
 
 void drawBall() {
   float r = ballDropped ? (INNER_R + OUTER_R) / 2.0f : BALL_TRACK;
   float a = ballAngle * DEG_TO_RAD;
   int bx = CX + r*cosf(a), by = CY + r*sinf(a);
-  canvas.fillCircle(bx, by, 5, 0xFFFFFF);
-  canvas.drawCircle(bx, by, 5, 0xBBBBBB);
+  // Ivory ball with highlight
+  canvas.fillCircle(bx, by, 5, 0xF5F0E8);
+  canvas.fillCircle(bx-1, by-1, 2, 0xFFFFFF);  // specular highlight
+  canvas.drawCircle(bx, by, 5, 0xBBB0A0);
 }
 
 void drawPointer() {
-  canvas.fillTriangle(CX - 7, 0, CX + 7, 0, CX, 18, 0xFFEE00);
+  // Gold pointer at 12-o'clock, slightly more elaborate
+  canvas.fillTriangle(CX-6, 2, CX+6, 2, CX, 20, C_GOLD);
+  canvas.drawTriangle(CX-6, 2, CX+6, 2, CX, 20, C_GOLD_DIM);
+  canvas.fillCircle(CX, 3, 3, C_GOLD);
 }
 
-// ── Hub screens ───────────────────────────────────────────────────────────────
+// ── Hub screens (idle / spinning) ─────────────────────────────────────────────
 void drawHubIdle() {
   canvas.setTextDatum(middle_center);
   canvas.setTextSize(1);
-  canvas.setTextColor(0xAAAAAA);
-  canvas.drawString("TAP TO SPIN", CX, CY);
+  canvas.setTextColor(0x888888);
+  canvas.drawString("TAP TO", CX, CY - 6);
+  canvas.drawString("SPIN",   CX, CY + 6);
 }
 
 void drawHubSpinning() {
   canvas.setTextDatum(middle_center);
   canvas.setTextSize(1);
-  canvas.setTextColor(0xAAAAAA);
-  canvas.drawString("SPINNING", CX, CY);
+  canvas.setTextColor(C_GOLD);
+  canvas.drawString("...", CX, CY);
 }
 
-void drawHubResult() {
+// ── Full-screen result card ───────────────────────────────────────────────────
+void drawResultScreen() {
   const char* title = MOVIE_POOL[slotMovie[resultSlotIdx]];
-  uint32_t col = isRed(resultNumber) ? 0xFF6633 : 0xDDDDDD;
+  bool red = isRed(resultNumber);
 
+  // Background: solid dark with coloured tint matching slot
+  canvas.fillSprite(0x060606);
+
+  // Top bar: slot colour stripe
+  uint32_t accentCol = red ? 0xCC1200 : 0x222222;
+  for (int y = 0; y < 38; y++)
+    canvas.drawFastHLine(0, y, W, accentCol);
+
+  // Slot number in top bar
   canvas.setTextDatum(middle_center);
+  canvas.setTextSize(2);
+  canvas.setTextColor(0xFFFFFF);
+  canvas.drawString(String(resultNumber), CX, 19);
 
-  // Word-wrap into lines of max 13 chars to fit the hub circle
+  // Horizontal divider line in gold
+  for (int i = 0; i < 3; i++)
+    canvas.drawFastHLine(10, 38+i, W-20, C_GOLD);
+
+  // Movie title — word-wrap, large font
   String t = String(title);
-  String lines[4];
+  String lines[5];
   int lineCount = 0;
   String current = "";
   int start = 0;
+  const int MAX_CHARS = 16;  // textSize(2) ≈ 15px/char → 16 fits ~240px
 
-  while (start <= (int)t.length() && lineCount < 4) {
+  while (start <= (int)t.length() && lineCount < 5) {
     int space = t.indexOf(' ', start);
     if (space == -1) space = t.length();
     String word = t.substring(start, space);
-
     if (current.length() == 0) {
       current = word;
-    } else if ((int)(current.length() + 1 + word.length()) <= 13) {
+    } else if ((int)(current.length() + 1 + word.length()) <= MAX_CHARS) {
       current += " " + word;
     } else {
       lines[lineCount++] = current;
@@ -196,21 +291,28 @@ void drawHubResult() {
     start = space + 1;
     if (start > (int)t.length()) break;
   }
-  if (current.length() > 0 && lineCount < 4) lines[lineCount++] = current;
+  if (current.length() > 0 && lineCount < 5) lines[lineCount++] = current;
 
-  int lineH = 13;
-  int startY = CY - ((lineCount - 1) * lineH) / 2;
+  int lineH   = 22;
+  int titleAreaTop = 48;
+  int titleAreaBot = 200;
+  int totalH  = lineCount * lineH;
+  int startY  = titleAreaTop + (titleAreaBot - titleAreaTop - totalH) / 2 + lineH / 2;
 
-  canvas.setTextSize(1);
-  canvas.setTextColor(col);
-  for (int i = 0; i < lineCount; i++) {
+  canvas.setTextSize(2);
+  canvas.setTextColor(red ? 0xFF6644 : 0xEEEEEE);
+  canvas.setTextDatum(middle_center);
+  for (int i = 0; i < lineCount; i++)
     canvas.drawString(lines[i], CX, startY + i * lineH);
-  }
 
-  // Slot number hint at bottom
+  // Bottom divider + prompt
+  for (int i = 0; i < 3; i++)
+    canvas.drawFastHLine(10, 202+i, W-20, C_GOLD);
+
   canvas.setTextSize(1);
-  canvas.setTextColor(0x555555);
-  canvas.drawString("#" + String(resultNumber), CX, CY + 36);
+  canvas.setTextColor(0x666666);
+  canvas.setTextDatum(middle_center);
+  canvas.drawString("TAP TO CONTINUE", CX, 220);
 }
 
 // ── Wheel logic ───────────────────────────────────────────────────────────────
@@ -233,7 +335,7 @@ void startSpin() {
 void setup() {
   auto cfg = M5.config();
   M5Dial.begin(cfg, false, false);
-  M5Dial.Display.setBrightness(200);
+  M5Dial.Display.setBrightness(220);
   canvas.createSprite(W, W);
   randomSeed(analogRead(0));
   loadNVS();
@@ -272,28 +374,32 @@ void loop() {
         ballVel       = 0;
         resultSlotIdx = slotIdxAtPointer();
         resultNumber  = WHEEL_ORDER[resultSlotIdx];
-        resultTimer   = millis();
         state         = RESULT;
       }
       break;
     }
 
     case RESULT:
-      if (millis() - resultTimer > RESULT_SHOW_MS || tapped) {
-        refreshSlot(resultSlotIdx);  // replace this slot's movie
+      if (tapped) {
+        refreshSlot(resultSlotIdx);
         state = IDLE;
       }
       break;
   }
 
-  canvas.fillSprite(0x0A0A0A);
-  drawWheel();
-  if (state == SPINNING || state == RESULT) drawBall();
-  drawPointer();
-
-  if      (state == IDLE)     drawHubIdle();
-  else if (state == SPINNING) drawHubSpinning();
-  else if (state == RESULT)   drawHubResult();
+  // ── Render ──────────────────────────────────────────────────────────────
+  if (state == RESULT) {
+    // Full-screen movie card — no wheel drawn at all
+    canvas.fillSprite(0x060606);
+    drawResultScreen();
+  } else {
+    // Wheel view
+    drawWheel();
+    if (state == SPINNING) drawBall();
+    drawPointer();
+    if (state == IDLE) drawHubIdle();
+    else               drawHubSpinning();
+  }
 
   canvas.pushSprite(0, 0);
   delay(16);
