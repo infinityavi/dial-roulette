@@ -1,7 +1,7 @@
 /*
   RouletteWheel — M5Stack Dial
   ─────────────────────────────
-  Number picker 1–37. Tap to spin, tap again to brake.
+  Number picker 1–36. Tap to spin.
   Result shown in hub for 3s, then returns to idle.
 
   Display: 240×240 round TFT
@@ -11,14 +11,14 @@
 #include <M5Dial.h>
 #include <math.h>
 
-// ── Wheel order (European layout, 0 replaced with 37) ────────────────────────
+// ── Wheel order: 1–36, European sequence with 37 removed ─────────────────────
 static const uint8_t WHEEL_ORDER[] = {
-  37,32,15,19,4,21,2,25,17,34,6,27,13,36,11,30,8,23,10,5,
+  32,15,19,4,21,2,25,17,34,6,27,13,36,11,30,8,23,10,5,
   24,16,33,1,20,14,31,9,22,18,29,7,28,12,35,3,26
 };
 static const uint8_t WHEEL_SIZE = sizeof(WHEEL_ORDER);
 
-// Colour: 37=green, standard red/black for the rest
+// Colour: standard red/black for all 36 numbers
 static bool isRed(uint8_t n) {
   static const uint8_t reds[] = {1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36};
   for (auto r : reds) if (r == n) return true;
@@ -84,9 +84,8 @@ void drawWheel() {
     float endA   = startA + sliceDeg;
 
     uint32_t bgCol;
-    if (num == 37)       bgCol = 0x00AA00;
-    else if (isRed(num)) bgCol = 0xCC2200;
-    else                 bgCol = 0x111111;
+    if (isRed(num)) bgCol = 0xCC2200;
+    else            bgCol = 0x111111;
 
     drawSlice(startA, endA, INNER_R, OUTER_R, bgCol);
 
@@ -138,10 +137,7 @@ void drawHubSpinning() {
 }
 
 void drawHubResult() {
-  uint32_t col;
-  if      (resultNumber == 37)   col = 0x00DD00;
-  else if (isRed(resultNumber))  col = 0xFF4422;
-  else                           col = 0xDDDDDD;
+  uint32_t col = isRed(resultNumber) ? 0xFF4422 : 0xDDDDDD;
 
   canvas.setTextDatum(middle_center);
   canvas.setTextSize(3);
